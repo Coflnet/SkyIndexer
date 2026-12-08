@@ -1,7 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /build
 RUN echo "new revision "
-ARG HYPIXEL_CORE_REVISION=d87dbb1a2461deced758dcfc7f4927908b291425
+ARG HYPIXEL_CORE_REVISION=417412e504872107944b9e227d7c518b432c768a
 RUN git clone --depth=1 https://github.com/Coflnet/HypixelSkyblock.git dev \
     && git -C dev fetch --depth=1 origin "$HYPIXEL_CORE_REVISION" \
     && git -C dev checkout --detach FETCH_HEAD

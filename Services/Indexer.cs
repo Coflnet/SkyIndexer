@@ -43,9 +43,12 @@ namespace Coflnet.Sky.Indexer
         private IConfiguration config;
         private ActiveAuctionSetService activeAuctionSet;
         private ILogger<Indexer> logger;
+        private readonly QuickSaleHinter quickSaleHinter;
 
-        public Indexer(IConfiguration config, ConcurrentQueue<AuctionResult> endedAuctionsQueue, NBT nbt, ItemPrices itemPrices, ItemDetails itemDetails, ActiveAuctionSetService activeAuctionSet, ILogger<Indexer> logger = null)
+        public Indexer(IConfiguration config, ConcurrentQueue<AuctionResult> endedAuctionsQueue, NBT nbt, ItemPrices itemPrices, ItemDetails itemDetails, ActiveAuctionSetService activeAuctionSet,
+            ILogger<Indexer> logger = null, QuickSaleHinter quickSaleHinter = null)
         {
+            this.quickSaleHinter = quickSaleHinter;
             this.logger = logger ?? NullLogger<Indexer>.Instance;
             this.config = config;
             this.endedAuctionsQueue = endedAuctionsQueue;
@@ -93,7 +96,7 @@ namespace Coflnet.Sky.Indexer
                     await semaphore.WaitAsync();
                     try
                     {
-                        await ToDb(enumerable);
+                        await ToDb(enumerable, live: true);
                     }
                     finally
                     {
@@ -166,7 +169,7 @@ namespace Coflnet.Sky.Indexer
                 && a.UId != 0).ToList();
         }
 
-        public async Task ToDb(IEnumerable<SaveAuction> auctions)
+        public async Task ToDb(IEnumerable<SaveAuction> auctions, bool live = false)
         {
             auctions = DropCancelledStubs(auctions);
             if (!auctions.Any())
@@ -174,6 +177,9 @@ namespace Coflnet.Sky.Indexer
             auctions = auctions.GroupBy(a => a.UId).Select(g => g.OrderByDescending(a => a.Bids?.Count).First()).ToList();
             foreach (var auction in auctions)
                 PermanentAnonymization.Apply(auction);
+            // Check live sales while the active set still holds the original listings.
+            if (live)
+                quickSaleHinter?.Observe(auctions);
             lock (nameof(highestPlayerId))
             {
                 if (highestPlayerId == 1)
@@ -218,7 +224,7 @@ namespace Coflnet.Sky.Indexer
                         indexCount.Inc(auctions.Count());
                         LastFinish = DateTime.Now;
                         await transaction.CommitAsync();
-                        SyncActiveSet(auctions);
+                        SyncActiveSet(auctions, live);
                         return;
                     }
                 }
@@ -234,8 +240,8 @@ namespace Coflnet.Sky.Indexer
                             dev.Logger.Instance.Error("Could not save this auction\n" + JsonConvert.SerializeObject(auctions, Formatting.Indented));
                         else
                         {
-                            await ToDb(auctions.Take(auctions.Count() / 2));
-                            await ToDb(auctions.Skip(auctions.Count() / 2));
+                            await ToDb(auctions.Take(auctions.Count() / 2), live);
+                            await ToDb(auctions.Skip(auctions.Count() / 2), live);
                             return;
                         }
                     }
@@ -245,7 +251,7 @@ namespace Coflnet.Sky.Indexer
             }
         }
 
-        private void SyncActiveSet(IEnumerable<SaveAuction> auctions)
+        private void SyncActiveSet(IEnumerable<SaveAuction> auctions, bool live)
         {
             if (activeAuctionSet == null)
                 return;
@@ -253,7 +259,7 @@ namespace Coflnet.Sky.Indexer
             {
                 var now = DateTime.UtcNow;
                 var active = auctions.Where(a => a.End > now && a.AuctioneerId != null).ToList();
-                activeAuctionSet.UpsertActive(active, "indexer");
+                activeAuctionSet.UpsertActive(active, live ? "indexer" : "import");
                 foreach (var group in auctions.Except(active).GroupBy(a => a.Bids?.Count > 0 || a.HighestBidAmount > 0 && a.Bin ? RemoveReason.Sold : RemoveReason.Ended))
                     activeAuctionSet.RemoveActive(group.Select(a => a.UId), group.Key);
             }
@@ -426,7 +432,7 @@ namespace Coflnet.Sky.Indexer
                 dbauction.StartingBid = auction.StartingBid;
         }
 
-        private static long HighestKnownBid(SaveAuction auction)
+        internal static long HighestKnownBid(SaveAuction auction)
         {
             return auction.Bids is { Count: > 0 }
                 ? Math.Max(auction.HighestBidAmount, auction.Bids.Max(b => b.Amount))

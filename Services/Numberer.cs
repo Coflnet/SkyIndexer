@@ -113,7 +113,6 @@ namespace Coflnet.Sky.Indexer
             foreach (var item in context.Auctions.Where(p => p.SellerId == doublePlayersId))
             {
                 item.SellerId = 0;
-                context.Update(item);
             }
             foreach (var item in context.Bids.Where(p => p.BidderId == doublePlayersId))
             {
@@ -153,7 +152,7 @@ namespace Coflnet.Sky.Indexer
             auctionsNumbered.Inc(auctionsWithoutSellerId.Count());
         }
 
-        private async Task NumberAuction(HypixelContext context, SaveAuction auction, Dictionary<string, int> lookup)
+        internal async Task NumberAuction(HypixelContext context, SaveAuction auction, Dictionary<string, int> lookup)
         {
             auction.SellerId = await GetOrCreatePlayerId(context, auction.AuctioneerId, lookup);
 
@@ -173,7 +172,7 @@ namespace Coflnet.Sky.Indexer
                     enchant.ItemType = auction.ItemId;
                 }
             }
-            context.Auctions.Update(auction);
+            // The auction is tracked. A full-row update here could overwrite a concurrent bid.
             if (activeAuctionSet != null && activeAuctionSet.Set.TryGet(auction.UId, out var inSet))
             {
                 inSet.ItemId = auction.ItemId;

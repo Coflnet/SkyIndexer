@@ -76,7 +76,6 @@ public class WhipedTracker
             if (auction.End > DateTime.UtcNow)
             {
                 auction.End = DateTime.UtcNow;
-                context.Auctions.Update(auction);
                 deactivatedUids.Add(auction.UId);
             }
             auctionUids.Add(auction.UId);

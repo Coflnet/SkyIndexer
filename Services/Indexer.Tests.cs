@@ -1,6 +1,8 @@
 using NUnit.Framework;
 using Coflnet.Sky.Core;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace Coflnet.Sky.Indexer;
 public class IndexerTests
@@ -20,6 +22,44 @@ public class IndexerTests
         var dbAuction = new SaveAuction();
         Indexer.UpdateHighestBid(activeAuction, dbAuction);
         Assert.That(dbAuction.HighestBidAmount, Is.EqualTo(100));
+    }
+
+    [Test]
+    public async Task NumberingAnAuctionOnlyWritesTheSellerIdWhenTheItemIsAlreadyNumbered()
+    {
+        using var db = new HypixelContext();
+        var auction = new SaveAuction { Id = 1, ItemId = 2, AuctioneerId = "seller", HighestBidAmount = 0 };
+        var entry = db.Attach(auction);
+
+        // A sale can commit after this worker reads the auction. Check exactly what it would write.
+        await new Numberer().NumberAuction(db, auction, new Dictionary<string, int> { ["seller"] = 42 });
+        db.ChangeTracker.DetectChanges();
+
+        Assert.That(auction.SellerId, Is.EqualTo(42));
+        Assert.That(entry.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name),
+            Is.EquivalentTo(new[] { nameof(SaveAuction.SellerId) }));
+    }
+
+    [Test]
+    public void EmptyUpdateRepairsHighestBidFromStoredBids()
+    {
+        var stored = new SaveAuction { Bids = [new SaveBids { Amount = 62_000_000 }] };
+
+        Indexer.UpdateHighestBid(new SaveAuction { Bids = [] }, stored);
+
+        Assert.That(stored.HighestBidAmount, Is.EqualTo(62_000_000));
+    }
+
+    [TestCase(120, 100, 120)]
+    [TestCase(80, 100, 100)]
+    public void PartialBidListPreservesHighestReportedAmount(long incomingAmount, long storedAmount, long expected)
+    {
+        var incoming = new SaveAuction { HighestBidAmount = incomingAmount, Bids = [new SaveBids { Amount = 50 }] };
+        var stored = new SaveAuction { HighestBidAmount = storedAmount };
+
+        Indexer.UpdateHighestBid(incoming, stored);
+
+        Assert.That(stored.HighestBidAmount, Is.EqualTo(expected));
     }
 
     [Test]

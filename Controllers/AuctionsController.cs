@@ -43,9 +43,9 @@ public class AuctionsController : ControllerBase
         var auction = await db.Auctions.Where(a => a.UId == uid).Include(a => a.NbtData).Include(a => a.NBTLookup).FirstOrDefaultAsync();
         PermanentAnonymization.MaskLoaded(auction, db);
         Console.WriteLine(JsonConvert.SerializeObject(auction.NBTLookup, Formatting.Indented));
-        auction.NBTLookup = nbt.CreateLookup(auction);
+        // EF removes old lookup entries while reconciling this tracked collection.
+        auction.NBTLookup = nbt.CreateLookup(auction).ToList();
         Console.WriteLine(JsonConvert.SerializeObject(auction.NBTLookup, Formatting.Indented));
-        db.Update(auction);
         await db.SaveChangesAsync();
     }
 
@@ -61,7 +61,6 @@ public class AuctionsController : ControllerBase
             if (auction.End.RoundDown(TimeSpan.FromMinutes(1)) == auction.Bids.First().Timestamp.RoundDown(TimeSpan.FromMinutes(1)))
                 continue;
             auction.End = auction.Bids.First().Timestamp;
-            db.Update(auction);
         }
         return await db.SaveChangesAsync();
     }

@@ -279,7 +279,6 @@ namespace Coflnet.Sky.Indexer
                             item.End = item.Bids.Max(b => b.Timestamp);
                         else
                             item.End = Now;
-                        context.Update(item);
                     }
                     var sumarised = toUpdate.GroupBy(b => b.AuctioneerId).Select(b => b.First()).ToList();
                     Console.WriteLine("deactivated " + toUpdate.Count());
@@ -315,7 +314,6 @@ namespace Coflnet.Sky.Indexer
             {
                 var ticks = activeAuctions.GetValueOrDefault(item.UId);
                 item.End = ticks > 2 ? new DateTime(ticks, DateTimeKind.Utc) : Now + TimeSpan.FromMinutes(10);
-                context.Update(item);
                 Console.WriteLine($"reactivated {item.Uuid}  {item.End}");
             }
             if (foundActiveAgain.Count > 0)

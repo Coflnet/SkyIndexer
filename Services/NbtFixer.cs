@@ -56,7 +56,6 @@ public class NbtFixer : BackgroundService
             var actual = auctions.Where(a => a.UId == matching.UId).First();
             Console.WriteLine($"nbtId dupplicate: {matching.Id} {matching.Uuid} {matching.NbtDataId} \n{JsonConvert.SerializeObject(matching.NbtData)}\n{JsonConvert.SerializeObject(actual.NbtData)}");
             matching.NbtData = actual.NbtData;
-            context.Auctions.Update(matching);
             // context.Add(matching.NbtData);
             var changeCount = await context.SaveChangesAsync();
             Console.WriteLine($"changed {changeCount} on {matching.Id}");

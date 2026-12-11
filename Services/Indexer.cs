@@ -289,11 +289,11 @@ namespace Coflnet.Sky.Indexer
                         Logger.Instance.Error($"Error on CreateLookup: {e.Message} \n{e.StackTrace} \n{JSON.Stringify(auction.NbtData.Data)}");
                         throw;
                     }
-                    if (auction.HighestBidAmount == 0 && auction.Bids.Count > 0)
+                    if (auction.HighestBidAmount == 0 && auction.Bids?.Count > 0)
                     {
                         Logger.Instance.Info($"Fixing highest bid amount for {auction.Uuid}");
                     }
-                    auction.HighestBidAmount = auction.Bids.Select(b => b.Amount).DefaultIfEmpty(auction.HighestBidAmount).Max();
+                    auction.HighestBidAmount = HighestKnownBid(auction);
                     // remove dashes if present
                     if (auction.Uuid.Contains('-'))
                         auction.Uuid = auction.Uuid.Replace("-", "");
@@ -386,8 +386,7 @@ namespace Coflnet.Sky.Indexer
 
         private static void UpdateAuction(HypixelContext context, BidComparer comparer, SaveAuction auction, SaveAuction dbauction)
         {
-            string sum = GetComparisonKey(dbauction);
-            foreach (var bid in auction.Bids)
+            foreach (var bid in auction.Bids ?? [])
             {
                 bid.Auction = dbauction;
                 // anonymized bids get a random uuid per call, so the comparer would never match them
@@ -407,7 +406,6 @@ namespace Coflnet.Sky.Indexer
                 dbauction.End = auction.End;
                 if (dbauction.End > DateTime.UtcNow)
                     dbauction.End = DateTime.UtcNow;
-                context.Auctions.Update(dbauction);
                 return;
             }
             if (auction.Bin)
@@ -426,23 +424,18 @@ namespace Coflnet.Sky.Indexer
                 dbauction.Category = auction.Category;
             if (dbauction.StartingBid == 0 && auction.StartingBid != 0)
                 dbauction.StartingBid = auction.StartingBid;
-
-            // update
-            context.Auctions.Update(dbauction);
         }
 
-        private static string GetComparisonKey(SaveAuction dbauction)
+        private static long HighestKnownBid(SaveAuction auction)
         {
-            return "" + dbauction.HighestBidAmount + dbauction.Bids.Count + dbauction.StartingBid + dbauction.Start + dbauction.ProfileId + dbauction.AuctioneerId + dbauction.End + dbauction.Category + dbauction.ItemName;
+            return auction.Bids is { Count: > 0 }
+                ? Math.Max(auction.HighestBidAmount, auction.Bids.Max(b => b.Amount))
+                : auction.HighestBidAmount;
         }
 
         internal static void UpdateHighestBid(SaveAuction auction, SaveAuction dbauction)
         {
-            var highestBid = auction.HighestBidAmount;
-            // special case sometimes highest bid is not set
-            if (auction.Bids?.Count > 0)
-                highestBid = auction.Bids.Max(b => b.Amount);
-            dbauction.HighestBidAmount = Math.Max(highestBid, dbauction.HighestBidAmount);
+            dbauction.HighestBidAmount = Math.Max(HighestKnownBid(auction), HighestKnownBid(dbauction));
         }
 
         private static async Task<Dictionary<string, SaveAuction>> GetExistingAuctions(IEnumerable<SaveAuction> auctions, HypixelContext context)

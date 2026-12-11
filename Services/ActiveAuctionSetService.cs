@@ -229,7 +229,6 @@ public class ActiveAuctionSetService : IHostedService
             foreach (var item in toUpdate)
             {
                 item.End = now;
-                context.Update(item);
             }
             if (toUpdate.Count > 0)
                 await context.SaveChangesAsync();

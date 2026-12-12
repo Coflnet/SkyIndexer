@@ -67,7 +67,6 @@ namespace Coflnet.Sky.Indexer
             services.AddSingleton<NameUpdateService>();
             services.AddHostedService<Numberer>();
             services.AddSingleton<WhipedTracker>();
-            services.AddSingleton<QuickSaleHinter>(QuickSaleHinterFactory.Create);
             services.AddSingleton<Indexer>();
             services.AddHostedService<Indexer>(di=>di.GetRequiredService<Indexer>());
             services.AddSingleton<ConcurrentQueue<AuctionResult>>();

@@ -2,7 +2,10 @@
 
 Scope: numbered sellers/bidders in SQL (MariaDB), target relations on known auctions,
 and the auction archive when both `ARCHIVE:ENABLED` and `S3:ENABLED` are true.
-Scylla/Cassandra source tables and other services require separate cleanup. Exports
+Scylla/Cassandra source tables and other services require separate cleanup. For the
+profile cache that means the player's rows (`part` = player uuid) in both
+`sky_player_info.hypixel_skyblock_profiles` and `latest_skyblock_profiles` while both
+exist: a row left in the old table is served and copied to the new one again. Exports
 and generated plans contain personal data: keep them private under `out/`, which is
 excluded from Git, Docker contexts and .NET build/publish items. Remove task exports
 and verification artifacts when they are no longer needed; use synthetic data in tests.

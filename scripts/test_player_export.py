@@ -3,10 +3,12 @@ import json
 import os
 import re
 from pathlib import Path
+import runpy
 import stat
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 import zipfile
 
 spec = importlib.util.spec_from_file_location('exporter', Path(__file__).with_name('player-export.py'))
@@ -294,6 +296,67 @@ class ExportTests(unittest.TestCase):
         client.run = lambda *a, **kw: SimpleNamespace(returncode=1, stdout='', stderr='private')
         with self.assertRaisesRegex(RuntimeError, '^Read-only SQL query failed$'):
             client.query('SELECT 1;')
+
+    def collect_cql(self, existing, failing=''):
+        queries = []
+        class Session:
+            def execute(self, query):
+                queries.append(query)
+                table = re.search(r'FROM (\S+)', query)[1]
+                if table == failing:
+                    raise TimeoutError('private')
+                if table == 'system_schema.tables':
+                    return [(name,) for name in existing]
+                if table.endswith('_skyblock_profiles') and table.split('.')[1] not in existing:
+                    raise ValueError('unconfigured table')
+                return [(json.dumps({'table': table}),)] if 'profileid=' in query else []
+        cassandra = {name: mock.MagicMock() for name in ('cassandra', 'cassandra.auth', 'cassandra.cluster', 'cassandra.policies')}
+        cassandra['cassandra.cluster'].Cluster.return_value.connect.return_value = Session()
+        home = self.root / 'home'
+        (home / '.cassandra').mkdir(parents=True)
+        (home / '.cassandra/cqlshrc').write_text('[ssl]\ncertfile=ca\nusercert=cert\nuserkey=key\n')
+        (home / '.cassandra/credentials').write_text('[PlainTextAuthProvider]\nusername=synthetic\npassword=synthetic\n')
+        out = self.source / 'scylla'
+        argv = ['player-export-cql.py', '--uuid', U, '--output', str(out), '--host', 'localhost']
+        self.addCleanup(os.umask, os.umask(0o077))
+        with mock.patch.dict('sys.modules', cassandra), mock.patch.dict(os.environ, {'HOME': str(home)}), mock.patch('ssl.create_default_context'), mock.patch('sys.argv', argv):
+            runpy.run_path(str(Path(__file__).with_name('player-export-cql.py')), run_name='__main__')
+        metadata = e.json_load((out / 'metadata.json').read_bytes())
+        self.assertIn('completedAtUtc', metadata)
+        self.assertFalse(any(not q.startswith('SELECT ') for q in queries))
+        return metadata, out
+
+    def test_cql_profile_tables_before_during_and_after_the_move(self):
+        old, new = 'hypixel_skyblock_profiles', 'latest_skyblock_profiles'
+        for existing in ([old], [old, new], [new]):
+            with self.subTest(existing=existing):
+                self.setUp()
+                metadata, out = self.collect_cql(existing)
+                self.assertEqual(metadata['errors'], {})
+                for table in (old, new):
+                    dataset = 'profile-' + table + '-' + '2' * 32
+                    source = 'sky_player_info.' + table
+                    self.assertEqual(source + ' (table does not exist)' in metadata['omitted'], table not in existing)
+                    self.assertEqual(dataset in metadata['datasets'], table in existing)
+                    if table in existing:
+                        self.assertEqual(metadata['datasets'][dataset]['predicate'], 'profileid=22222222-2222-2222-2222-222222222222 AND part=01234567-89ab-cdef-0123-456789abcdef')
+                        self.assertEqual(e.rows((out / (dataset + '.jsonl')).read_bytes()), [{'table': source}])
+
+    def test_cql_without_any_profile_table_is_an_error(self):
+        self.records['auctions'][0]['ProfileId'] = self.records['bids'][0]['record']['ProfileId'] = None
+        self.save()
+        metadata, _ = self.collect_cql([])
+        self.assertEqual(metadata['errors'], {'profile-tables': {'type': 'LookupError'}})
+
+    def test_cql_other_profile_errors_stay_errors(self):
+        old, new = 'hypixel_skyblock_profiles', 'latest_skyblock_profiles'
+        for failing, dataset in [('sky_player_info.' + old, 'profile-' + old + '-' + '2' * 32), ('sky_player_info.' + new, 'profile-' + new + '-' + '2' * 32),
+                                 ('sky_player_info.hypixel_museum', 'profile-hypixel_museum-' + '2' * 32), ('system_schema.tables', 'profile-tables')]:
+            with self.subTest(failing=failing):
+                self.setUp()
+                metadata, _ = self.collect_cql([old, new], failing)
+                self.assertEqual(metadata['errors'], {dataset: {'type': 'TimeoutError'}})
+                self.assertFalse(any('does not exist' in entry for entry in metadata['omitted']))
 
 
 if __name__ == '__main__':

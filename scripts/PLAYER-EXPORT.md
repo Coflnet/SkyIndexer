@@ -26,6 +26,10 @@ CQL failures and omitted sources have explicit coverage; SQL collection
 failures prevent ZIP creation. UUID-only exports omit name-keyed CQL data
 when a current name was not supplied. Profile exports use profile IDs found
 in the target's SQL auctions/bids and active profile history.
+The profile cache is read from both `sky_player_info.hypixel_skyblock_profiles`
+and its replacement `latest_skyblock_profiles`. If one of them does not exist it
+is listed under `omitted` in `scylla/metadata.json` and the collection stays
+complete; if neither exists that is an error.
 
 Older S3 archives are excluded and are never scanned. `--no-older-archives`
 records the operator's assertion that none are available; without the flag,

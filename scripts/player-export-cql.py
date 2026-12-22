@@ -39,6 +39,9 @@ def persist():
 def quoted(value):
     return "'" + value.replace("'", "''") + "'"
 
+# The profile cache moves from the first table to the second; either one may be missing during the move.
+PROFILE_TABLES = ('hypixel_skyblock_profiles', 'latest_skyblock_profiles')
+
 try:
     session = cluster.connect()
     session.default_timeout = 30
@@ -54,6 +57,15 @@ try:
             return []
         finally:
             persist()
+    def existing_profile_tables():
+        try:
+            found = {row[0] for row in session.execute(f"SELECT table_name FROM system_schema.tables WHERE keyspace_name='sky_player_info' AND table_name IN ({', '.join(map(quoted, PROFILE_TABLES))});")}
+            if not found:
+                raise LookupError('No profile table exists')
+            return [table for table in PROFILE_TABLES if table in found]
+        except Exception as error:
+            meta['errors']['profile-tables'] = {'type': type(error).__name__}
+            return list(PROFILE_TABLES)
     for table, col, value in [('skyplayerstate', 'playerid', quoted(u)), ('skills', 'player', g), ('transactions', 'playeruuid', g), ('bazaar_buy_records2', 'playeruuid', g), ('locationperiods', 'playeruuid', quoted(u)), ('historyperiods', 'playeruuid', quoted(u)), ('historyperiods2', 'playeruuid', quoted(u)), ('task_player_stats', 'playeruuid', quoted(u))]:
         query('state-' + table, 'sky_items_movement', table, col + '=' + value)
     if a.name:
@@ -89,14 +101,16 @@ try:
             row = row.get('record', row)
             if row.get('ProfileId'):
                 add_profile(row['ProfileId'], filename)
+    profile_tables = existing_profile_tables()
     for profile in sorted(profiles):
         profile_uuid = str(uuid.UUID(profile))
-        for table, key in [('hypixel_skyblock_profiles', 'part'), ('hypixel_museum', 'playerid')]:
+        for table, key in [(name, 'part') for name in profile_tables] + [('hypixel_museum', 'playerid')]:
             query('profile-' + table + '-' + profile, 'sky_player_info', table, f'profileid={profile_uuid} AND {key}={g}')
         for table in ('player_storage', 'player_storage2'):
             query('state-' + table + '-' + profile, 'sky_items_movement', table, f'playerid={g} AND profileid={profile_uuid}')
     meta['knownProfileIds'] = sorted(profiles)
     meta['omitted'] = ['Session-keyed mod_stay_logged_out (session IDs unavailable)', 'Unindexed global UUID relations', 'Redemption keys and unverified account references', 'sky_auctions.weekly_auctions_2 auction snapshots (player identities and serialized bids); assess before complete erasure']
+    meta['omitted'] += [f'sky_player_info.{table} (table does not exist)' for table in PROFILE_TABLES if table not in profile_tables]
     meta['completedAtUtc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
 finally:
     persist()

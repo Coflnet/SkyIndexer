@@ -25,7 +25,8 @@ bastion connectivity must already be active. No OpenBao init authority is used.
 CQL failures and omitted sources have explicit coverage; SQL collection
 failures prevent ZIP creation. UUID-only exports omit name-keyed CQL data
 when a current name was not supplied. Profile exports use profile IDs found
-in the target's SQL auctions/bids and active profile history.
+in the target's SQL auctions/bids and active profile history. Older profile
+versions are stored compressed and are unpacked with the `brotli` program.
 
 Older S3 archives are excluded and are never scanned. `--no-older-archives`
 records the operator's assertion that none are available; without the flag,

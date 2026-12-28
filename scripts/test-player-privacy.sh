@@ -2,7 +2,7 @@
 # Only an owned, disposable localhost database is used; no application credentials.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-python3 -m unittest discover -s scripts -p 'test_player_export.py'
+python3 -m unittest discover -s scripts -p 'test_*.py'
 docker_local=(docker --host unix:///var/run/docker.sock)
 image=bitnami/mariadb@sha256:25cedf501ccff9b99af390105e5316f4b40c6a51d80737d419bfd04559aa2c05
 container=$("${docker_local[@]}" run --detach --pull=never --publish 127.0.0.1::3306 \

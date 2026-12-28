@@ -1,6 +1,7 @@
 import base64
 import gzip
 import json
+import subprocess
 import unittest
 from profile_history import unpack
 
@@ -19,9 +20,12 @@ class ProfileHistoryTests(unittest.TestCase):
             self.assertEqual(('profile', 'member', '\u00a7a' + name), (row['profileid'], row['part'], data['name']))
             self.assertEqual(b'items of ' + name.encode(), gzip.decompress(base64.b64decode(data['inv'])))
 
-    def test_refuses_an_unknown_format(self):
-        with self.assertRaises(ValueError):
-            list(unpack({'profileid': 'profile', 'part': 'member', 'data': '0x0f0280020000000003'}))
+    def test_refuses_unknown_formats_and_damaged_blocks(self):
+        raw = subprocess.run(['brotli', '-dc'], input=bytes.fromhex(BLOCK[2:]), stdout=subprocess.PIPE, check=True).stdout
+        for damaged in [b'\x02' + raw[1:], raw[:-1], raw + b'\0', raw[:1] + b'\xff\xff\xff\xff' + raw[5:]]:
+            block = subprocess.run(['brotli', '-c'], input=damaged, stdout=subprocess.PIPE, check=True).stdout
+            with self.assertRaises(ValueError):
+                list(unpack({'profileid': 'profile', 'part': 'member', 'data': '0x' + block.hex()}))
 
 
 if __name__ == '__main__':

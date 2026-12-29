@@ -11,6 +11,7 @@ import uuid
 from cassandra.auth import PlainTextAuthProvider
 from cassandra.cluster import Cluster
 from cassandra.policies import WhiteListRoundRobinPolicy
+from profile_history import unpack
 
 os.umask(0o077)
 p = argparse.ArgumentParser(description=__doc__)
@@ -43,9 +44,9 @@ try:
     session = cluster.connect()
     session.default_timeout = 30
     session.default_fetch_size = 500
-    def query(name, keyspace, table, where, fields='*'):
+    def query(name, keyspace, table, where, fields='*', convert=lambda row: [row]):
         try:
-            records = [json.loads(row[0]) for row in session.execute(f'SELECT JSON {fields} FROM {keyspace}.{table} WHERE {where};')]
+            records = [record for row in session.execute(f'SELECT JSON {fields} FROM {keyspace}.{table} WHERE {where};') for record in convert(json.loads(row[0]))]
             (a.output / (name + '.jsonl')).write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in records))
             meta['datasets'][name] = {'source': keyspace + '.' + table, 'predicate': where, 'rows': len(records), 'queriedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
             return records
@@ -93,6 +94,7 @@ try:
         profile_uuid = str(uuid.UUID(profile))
         for table, key in [('hypixel_skyblock_profiles', 'part'), ('hypixel_museum', 'playerid')]:
             query('profile-' + table + '-' + profile, 'sky_player_info', table, f'profileid={profile_uuid} AND {key}={g}')
+        query('profile-hypixel_skyblock_profile_history-' + profile, 'sky_player_info', 'hypixel_skyblock_profile_history', f'profileid={profile_uuid} AND part={g}', convert=unpack)
         for table in ('player_storage', 'player_storage2'):
             query('state-' + table + '-' + profile, 'sky_items_movement', table, f'playerid={g} AND profileid={profile_uuid}')
     meta['knownProfileIds'] = sorted(profiles)
